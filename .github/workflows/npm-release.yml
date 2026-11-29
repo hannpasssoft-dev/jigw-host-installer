@@ -35,6 +35,10 @@ jobs:
             export npm_config_registry=https://registry.npmjs.org npm_config_yes=true
             export npm_config_cache="$RUNNER_TEMP/fresh-npm-cache"
             cd "$RUNNER_TEMP"
+            for attempt in {1..30}; do
+              if npm view @jigw/install version --prefer-online; then break; fi
+              sleep 15
+            done
             cli=(npx @jigw/install)
           fi
           if DOCKER_HOST="unix://$XDG_RUNTIME_DIR/unused.sock" "${cli[@]}" > "$RUNNER_TEMP/disconnected.log" 2>&1; then exit 1; fi
