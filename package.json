@@ -1,0 +1,8 @@
+{
+  "name": "@jigw/install",
+  "version": "0.1.0-review.0",
+  "description": "JIGW agent server installer",
+  "os": ["linux"],
+  "bin": { "jigw-install": "install.sh" },
+  "files": ["install.sh"]
+}

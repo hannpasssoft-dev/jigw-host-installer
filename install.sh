@@ -18,7 +18,9 @@ check_worker_host() {
   runtime=$(loginctl show-user "$EUID" -p RuntimePath --value) ||
     fail "설치 계정의 systemd 런타임 경로를 확인할 수 없습니다. loginctl user 설정을 확인하세요."
   [[ $runtime == /* ]] || fail "설치 계정의 systemd 런타임 경로가 비어 있습니다. 로그인 세션을 확인하세요."
-  endpoint="unix://$runtime/docker.sock"
+  endpoint=${DOCKER_HOST:-"unix://$runtime/docker.sock"}
+  [[ $endpoint == "unix://$runtime/"* && $endpoint != *'/../'* && $endpoint != *'/..' ]] ||
+    fail "설치 계정의 런타임 경로 아래에 있는 rootless Docker Unix 소켓을 DOCKER_HOST에 지정한 뒤 다시 실행하세요."
   command -v docker >/dev/null || fail "Docker CLI가 없습니다. 이 계정에 rootless Docker를 준비하세요."
   options=$(timeout 15 docker --host "$endpoint" info --format '{{range .SecurityOptions}}{{println .}}{{end}}') ||
     fail "rootless Docker에 연결할 수 없습니다 ($endpoint). 설치 계정에서 systemctl --user start docker를 실행하고 같은 명령을 다시 시도하세요."
