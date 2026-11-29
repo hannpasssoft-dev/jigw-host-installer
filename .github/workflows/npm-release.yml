@@ -2,7 +2,7 @@ name: Verify and publish the Linux installer
 on:
   pull_request:
   push:
-    branches: [npm-installer-release]
+    branches: [npm-installer-release, public-install-check]
   release:
     types: [published]
 permissions:
@@ -30,8 +30,14 @@ jobs:
           sudo ln -sf "$(command -v node)" /usr/bin/node
           sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$(id -u).service"
-          cli="$RUNNER_TEMP/installer-test/node_modules/.bin/jigw-install"
-          if DOCKER_HOST="unix://$XDG_RUNTIME_DIR/unused.sock" "$cli" > "$RUNNER_TEMP/disconnected.log" 2>&1; then exit 1; fi
+          cli=("$RUNNER_TEMP/installer-test/node_modules/.bin/jigw-install")
+          if [[ "$GITHUB_REF_NAME" == public-install-check ]]; then
+            export npm_config_registry=https://registry.npmjs.org npm_config_yes=true
+            export npm_config_cache="$RUNNER_TEMP/fresh-npm-cache"
+            cd "$RUNNER_TEMP"
+            cli=(npx @jigw/install)
+          fi
+          if DOCKER_HOST="unix://$XDG_RUNTIME_DIR/unused.sock" "${cli[@]}" > "$RUNNER_TEMP/disconnected.log" 2>&1; then exit 1; fi
           cat "$RUNNER_TEMP/disconnected.log"
           grep -F 'rootless Docker에 연결할 수 없습니다' "$RUNNER_TEMP/disconnected.log"
           test ! -e "$HOME/.jigw-hermes/jigw-host-install.sh"
@@ -41,8 +47,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras docker-compose-plugin
           dockerd-rootless-setuptool.sh install --force
-          DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock" "$cli"
-          cmp -s install.sh "$HOME/.jigw-hermes/jigw-host-install.sh"
+          DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock" "${cli[@]}"
+          cmp -s "$GITHUB_WORKSPACE/install.sh" "$HOME/.jigw-hermes/jigw-host-install.sh"
   publish:
     if: github.event_name == 'release'
     needs: verify
