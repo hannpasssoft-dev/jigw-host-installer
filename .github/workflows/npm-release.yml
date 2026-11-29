@@ -59,9 +59,6 @@ jobs:
       - name: Publish the matching release version
         env:
           TAG: ${{ github.event.release.tag_name }}
-          PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
           test "$TAG" = "v$(node -p 'require("./package.json").version')"
-          channel=latest
-          if [ "$PRERELEASE" = true ]; then channel=next; fi
-          npm publish --access public --tag "$channel"
+          npm publish --access public --tag latest
