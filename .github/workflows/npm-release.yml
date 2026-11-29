@@ -43,7 +43,7 @@ jobs:
           fi
           if DOCKER_HOST="unix://$XDG_RUNTIME_DIR/unused.sock" "${cli[@]}" > "$RUNNER_TEMP/disconnected.log" 2>&1; then exit 1; fi
           cat "$RUNNER_TEMP/disconnected.log"
-          grep -F 'rootless Docker에 연결할 수 없습니다' "$RUNNER_TEMP/disconnected.log"
+          grep -F 'no Unix socket found' "$RUNNER_TEMP/disconnected.log"
           test ! -e "$HOME/.jigw-hermes/jigw-host-install.sh"
           sudo install -d -m 0755 /etc/apt/keyrings
           curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo tee /etc/apt/keyrings/docker.asc >/dev/null

@@ -3,7 +3,15 @@ set -euo pipefail
 umask 077
 fail() { printf '%s\n' "$1" >&2; exit 1; }
 root="$HOME/.jigw-hermes"
-[[ $OSTYPE == linux* && $EUID != 0 ]] || fail "Run as the Linux account that will operate the worker."
+[[ $OSTYPE == linux* ]] || fail "이 설치기는 Linux에서 실행해야 합니다. 에이전트를 운영할 Linux 서버에서 다시 실행하세요."
+if (( EUID == 0 )); then
+  printf '%s\n' 'JIGW host installer stopped before setup: current Linux user is root (UID 0).' >&2
+  printf '%s\n' 'Use the account that will own the agent files and run its own rootless Docker engine.' >&2
+  if [[ -n ${SUDO_USER:-} && $SUDO_USER != root ]]; then
+    printf '%s\n' 'If you opened this shell with sudo -i, type exit to leave it.' >&2
+  fi
+  fail 'In that account, run id -un to confirm the username, then run npx @jigw/install without sudo.'
+fi
 for tool in curl tar sha256sum mktemp install mv base64 flock timeout loginctl grep; do
   command -v "$tool" >/dev/null || fail "Install the missing tool: $tool. Then run this command again."
 done
@@ -22,10 +30,25 @@ check_worker_host() {
   [[ $endpoint == "unix://$runtime/"* && $endpoint != *'/../'* && $endpoint != *'/..' ]] ||
     fail "설치 계정의 런타임 경로 아래에 있는 rootless Docker Unix 소켓을 DOCKER_HOST에 지정한 뒤 다시 실행하세요."
   command -v docker >/dev/null || fail "Docker CLI가 없습니다. 이 계정에 rootless Docker를 준비하세요."
-  [[ -S ${endpoint#unix://} ]] && timeout 15 docker --host "$endpoint" version --format '{{.Server.Version}}' >/dev/null ||
-    fail "rootless Docker에 연결할 수 없습니다 ($endpoint). 설치 계정의 Docker 서비스와 소켓 경로를 확인한 뒤 같은 명령을 다시 실행하세요."
+  local socket=${endpoint#unix://} source='default for this user' rc
+  [[ -z ${DOCKER_HOST:-} ]] || source=DOCKER_HOST
+  if [[ ! -S $socket ]]; then
+    printf 'JIGW Docker check stopped: no Unix socket found at %q (%s, UID %s).\n' "$socket" "$source" "$EUID" >&2
+    fail "Check the socket path and whether this user can access its parent directory. Check that this user's rootless Docker service has started and is listening at that path. Then retry."
+  fi
+  timeout 15 docker --host "$endpoint" version --format '{{.Server.Version}}' >/dev/null || {
+    rc=$?
+    printf 'JIGW Docker check stopped: Unix socket found at %q (%s, UID %s).\n' "$socket" "$source" "$EUID" >&2
+    if (( rc == 124 )); then
+      printf '%s\n' 'Docker did not return its server version within 15 seconds.' >&2
+    else
+      printf 'Docker could not read the server version (exit %s). See the Docker error above.\n' "$rc" >&2
+    fi
+    printf 'From the same account, run: docker --host %q version\n' "$endpoint" >&2
+    fail "Check the rootless Docker service status and logs for this socket. Retry when the command shows a Server version."
+  }
   options=$(timeout 15 docker --host "$endpoint" info --format '{{range .SecurityOptions}}{{println .}}{{end}}') ||
-    fail "rootless Docker에 연결할 수 없습니다 ($endpoint). 설치 계정에서 systemctl --user start docker를 실행하고 같은 명령을 다시 시도하세요."
+    fail "JIGW Docker check stopped: the engine returned its version, but docker info failed. Check the Docker error above and run docker info against the same socket."
   grep -Fxq 'name=rootless' <<<"$options" ||
     fail "이 소켓의 Docker는 rootless가 아닙니다. 설치 계정의 rootless Docker 소켓을 확인하세요."
   printf '%s\n' 'services:' '  probe:' '    image: busybox:latest' |
