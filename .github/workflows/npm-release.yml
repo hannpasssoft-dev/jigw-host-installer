@@ -2,7 +2,7 @@ name: Verify and publish the Linux installer
 on:
   pull_request:
   push:
-    branches: [npm-installer-release, public-install-check]
+    branches: [main]
   release:
     types: [published]
 permissions:
@@ -31,16 +31,6 @@ jobs:
           sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$(id -u).service"
           cli=("$RUNNER_TEMP/installer-test/node_modules/.bin/jigw-install")
-          if [[ "$GITHUB_REF_NAME" == public-install-check ]]; then
-            export npm_config_registry=https://registry.npmjs.org npm_config_yes=true
-            export npm_config_cache="$RUNNER_TEMP/fresh-npm-cache"
-            cd "$RUNNER_TEMP"
-            for attempt in {1..30}; do
-              if npm view @jigw/install version --prefer-online; then break; fi
-              sleep 15
-            done
-            cli=(npx @jigw/install)
-          fi
           if DOCKER_HOST="unix://$XDG_RUNTIME_DIR/unused.sock" "${cli[@]}" > "$RUNNER_TEMP/disconnected.log" 2>&1; then exit 1; fi
           cat "$RUNNER_TEMP/disconnected.log"
           grep -F 'no Unix socket found' "$RUNNER_TEMP/disconnected.log"
