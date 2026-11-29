@@ -1,0 +1,9 @@
+{
+  "name": "@jigw/install",
+  "version": "0.1.0-review.2",
+  "repository": "https://github.com/hannpasssoft-dev/jigw-host-installer.git",
+  "description": "JIGW agent server installer",
+  "os": ["linux"],
+  "bin": { "jigw-install": "install.sh" },
+  "files": ["install.sh"]
+}

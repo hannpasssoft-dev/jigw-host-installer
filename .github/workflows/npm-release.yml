@@ -1,0 +1,67 @@
+name: Verify and publish the Linux installer
+on:
+  pull_request:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Pack exactly the public installer
+        run: |
+          npm pack --json > "$RUNNER_TEMP/pack.json"
+          node -e 'const [p]=require(process.env.RUNNER_TEMP+"/pack.json"); require("node:assert/strict").deepEqual(p.files.map(f=>f.path).sort(),["install.sh","package.json"])'
+          mkdir "$RUNNER_TEMP/installer-test"
+          cd "$RUNNER_TEMP/installer-test"
+          npm install --no-audit --no-fund "$GITHUB_WORKSPACE"/*.tgz
+      - name: Check a disconnected engine and then a working rootless engine
+        run: |
+          set -eu
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          sudo ln -sf "$(command -v node)" /usr/bin/node
+          sudo loginctl enable-linger "$(id -un)"
+          sudo systemctl start "user@$(id -u).service"
+          cli=("$RUNNER_TEMP/installer-test/node_modules/.bin/jigw-install")
+          if DOCKER_HOST="unix://$XDG_RUNTIME_DIR/unused.sock" "${cli[@]}" > "$RUNNER_TEMP/disconnected.log" 2>&1; then exit 1; fi
+          cat "$RUNNER_TEMP/disconnected.log"
+          grep -F 'no Unix socket found' "$RUNNER_TEMP/disconnected.log"
+          test ! -e "$HOME/.jigw-hermes/jigw-host-install.sh"
+          sudo install -d -m 0755 /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo tee /etc/apt/keyrings/docker.asc >/dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/jigw-docker.list
+          sudo apt-get update -qq
+          sudo apt-get install -y uidmap dbus-user-session docker-ce-rootless-extras docker-compose-plugin
+          dockerd-rootless-setuptool.sh install --force
+          DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock" "${cli[@]}"
+          cmp -s "$GITHUB_WORKSPACE/install.sh" "$HOME/.jigw-hermes/jigw-host-install.sh"
+  publish:
+    if: github.event_name == 'release'
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Publish the matching release version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          test "$TAG" = "v$(node -p 'require("./package.json").version')"
+          channel=latest
+          if [ "$PRERELEASE" = true ]; then channel=next; fi
+          npm publish --access public --tag "$channel"
