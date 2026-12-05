@@ -20,6 +20,18 @@ mkdir -m 700 -- "$root" 2>/dev/null || [[ -d $root && ! -L $root && -O $root && 
 stage=$(mktemp -d -- "$root/.setup.XXXXXXXX") || fail "Check free space and write access in ~/.jigw-hermes."
 trap 'rm -rf -- "$stage"' EXIT
 check_worker_host() {
+  local linger
+  linger=$(timeout 10 loginctl show-user "$EUID" -p Linger --value) ||
+    fail "Could not read the unattended service setting for UID $EUID. From this account, check loginctl show-user $EUID -p Linger and retry."
+  case "$linger" in
+    yes) ;;
+    no)
+      printf 'The worker may stop after the last SSH session closes (Linger=no, UID %s).\n' "$EUID" >&2
+      printf 'Ask a server administrator to run: loginctl enable-linger %q\n' "$(id -un)" >&2
+      fail "Then retry from the same Linux account."
+      ;;
+    *) fail "Unexpected Linger value for UID $EUID. Check loginctl show-user $EUID -p Linger before retrying." ;;
+  esac
   command -v systemctl >/dev/null && timeout 10 systemctl --user show-environment >/dev/null ||
     fail "현재 계정의 systemd 사용자 서비스에 연결할 수 없습니다. 설치 계정으로 직접 로그인한 뒤 systemctl --user status를 확인하세요."
   local runtime endpoint options
