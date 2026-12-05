@@ -20,6 +20,18 @@ mkdir -m 700 -- "$root" 2>/dev/null || [[ -d $root && ! -L $root && -O $root && 
 stage=$(mktemp -d -- "$root/.setup.XXXXXXXX") || fail "Check free space and write access in ~/.jigw-hermes."
 trap 'rm -rf -- "$stage"' EXIT
 check_worker_host() {
+  local linger
+  linger=$(timeout 10 loginctl show-user "$EUID" -p Linger --value) ||
+    fail "Could not read the unattended service setting for UID $EUID. From this account, check loginctl show-user $EUID -p Linger and retry."
+  case "$linger" in
+    yes) ;;
+    no)
+      printf 'The worker may stop after the last SSH session closes (Linger=no, UID %s).\n' "$EUID" >&2
+      printf 'Ask a server administrator to run: loginctl enable-linger %q\n' "$(id -un)" >&2
+      fail "Then retry from the same Linux account."
+      ;;
+    *) fail "Unexpected Linger value for UID $EUID. Check loginctl show-user $EUID -p Linger before retrying." ;;
+  esac
   command -v systemctl >/dev/null && timeout 10 systemctl --user show-environment >/dev/null ||
     fail "현재 계정의 systemd 사용자 서비스에 연결할 수 없습니다. 설치 계정으로 직접 로그인한 뒤 systemctl --user status를 확인하세요."
   local runtime endpoint options
@@ -70,7 +82,11 @@ register)
   if [[ -n $6 ]]; then printf '%s' "$6" | base64 -d > "$stage/ca.pem"; tls=(--cacert "$stage/ca.pem"); fi
   url="$2/api/managed-agent/host-release?invite=$4&host=$3&sha256=$5"
   status=$(printf '%s' "$code" | curl -q --proto '=https' --silent --show-error --connect-timeout 10 --max-time 120 "${tls[@]}" -H 'Content-Type: text/plain' --data-binary @- -o "$stage/archive" -w '%{http_code}' "$url") || fail "설치는 완료됐습니다. 이 서버에서 등록 주소의 네트워크 경로와 TLS 인증서를 확인한 뒤 등록만 재시도하세요."
-  [[ $status == 200 ]] || fail "JIGW 응답 HTTP $status. 401이면 등록 명령을 새로 발급하고, 404이면 화면에서 현재 배포본을 확인하세요."
+  if [[ $status != 200 ]]; then
+    printf 'JIGW registration failed (HTTP %s). Server diagnostic:\n' "$status" >&2
+    if [[ -s $stage/archive ]]; then head -c 2048 "$stage/archive" >&2; printf '\n' >&2; fi
+    fail "Use the request ID and reason above. Do not repeat the same command until the matching registration request is confirmed in JIGW."
+  fi
   printf '%s  %s\n' "$5" "$stage/archive" | sha256sum -c || fail "배포본 해시 불일치. 관리자 화면에서 현재 등록 명령을 다시 받으세요."
   dest="$root/release-$5"
   if [[ ! -d $dest ]]; then mkdir "$stage/release"; tar --no-same-owner --no-same-permissions -xzf "$stage/archive" -C "$stage/release"; mv -T "$stage/release" "$dest" || [[ -d $dest ]]; fi

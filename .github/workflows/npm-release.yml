@@ -28,9 +28,17 @@ jobs:
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
           sudo ln -sf "$(command -v node)" /usr/bin/node
-          sudo loginctl enable-linger "$(id -un)"
           sudo systemctl start "user@$(id -u).service"
           cli=("$RUNNER_TEMP/installer-test/node_modules/.bin/jigw-install")
+          sudo loginctl disable-linger "$(id -un)"
+          if "${cli[@]}" > "$RUNNER_TEMP/no-linger.log" 2>&1; then exit 1; fi
+          cat "$RUNNER_TEMP/no-linger.log"
+          # The runner has no interactive PAM session. Disabling lingering can
+          # remove its user record entirely, depending on logind's timing.
+          grep -E 'Linger=no|Could not read the unattended service setting' "$RUNNER_TEMP/no-linger.log"
+          test ! -e "$HOME/.jigw-hermes/jigw-host-install.sh"
+          sudo loginctl enable-linger "$(id -un)"
+          sudo systemctl start "user@$(id -u).service"
           if DOCKER_HOST="unix://$XDG_RUNTIME_DIR/unused.sock" "${cli[@]}" > "$RUNNER_TEMP/disconnected.log" 2>&1; then exit 1; fi
           cat "$RUNNER_TEMP/disconnected.log"
           grep -F 'no Unix socket found' "$RUNNER_TEMP/disconnected.log"
